@@ -1,40 +1,35 @@
-#!/bin/python
+#!/usr/bin/env -S uv run --script
+#
+# /// script
+# requires-python = ">=3.13"
+# dependencies = [
+#     "icecream",
+#     "pymupdf",
+# ]
+# ///
 
-import fitz
-import re
+import argparse
+import csv
+from pathlib import Path
+import sys
+
+from icecream import ic
+import pymupdf
 
 def format_chapter_name(chapter, name, page):
     return chapter + " " + name
 
 
-def parse_toc(toc_file, pageoffset: int):
-    matching = re.compile("^(\d+(?:.\d+)*)\s(.+) (\d+)$")
-    toc = []
-    for (line_i, line) in enumerate(toc_file):
-        line.strip()
-        g = matching.match(line)
-        if g is None:
-            print("Formatting error on line {}:\n\"{}\"".format(line_i, line))
-            print("Skipping Chapter")
-            continue
-        chapter = g.group(1)
-        chapter_name = g.group(2)
-        page_no = g.group(3)
-
-        # print("Chapter: {} name: {} page: {}".format(
-        #    chapter, chapter_name, page_no))
-
-        intend = 1+chapter.count(".")
-        name = format_chapter_name(chapter, chapter_name, page_no)
-        page_no = int(page_no) + pageoffset
-
-        toc.append([intend, name, page_no])
-    return toc
+def parse_toc(toc_file: Path|str, page_offset: int):
+    with open(toc_file, newline='') as fp:
+        rows = [row for row in csv.reader(fp)]
+    for row in rows:
+        row[0] = int(row[0])
+        row[2] = int(row[2]) + page_offset
+    return rows
 
 
 def main():
-    import argparse
-    import sys
 
     parser = argparse.ArgumentParser(
         description='Adds "table of contents" to pdf files.')
@@ -42,21 +37,24 @@ def main():
     parser.add_argument("--offset", type=int, default=0,
                         help="site offset when the first chapter starts.")
 
-    parser.add_argument("input")
-
-    parser.add_argument("toc", type=argparse.FileType("r"))
-
-    parser.add_argument("output")
+    parser.add_argument("input", type=Path)
 
     args = parser.parse_args()
 
-    toc = parse_toc(args.toc, args.offset)
+    input_file: Path = args.input
+
+    toc_file: Path = input_file.with_suffix('.csv')
+    output_file: Path = input_file.with_stem(f'{input_file.stem}_with_toc')
+
+    toc = parse_toc(toc_file, args.offset)
+    ic(toc)
+
     # write toc
-    doc = fitz.Document(args.input)
-    inserted = doc.setToC(toc)
-    doc.save(args.output)
+    doc = pymupdf.open(input_file)
+    doc.set_toc(toc, collapse=0)
+    doc.save(output_file)
+
     # done
-    print("Done setting {} chapters".format(inserted))
 
 
 if __name__ == "__main__":
